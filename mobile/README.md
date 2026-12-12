@@ -1,6 +1,6 @@
 ﻿# Nova mobile app (Hex fork)
 
-This Flutter Android app is built from the upstream Hex Customiser frontend and core eye engine, with a phone layout, Android BLE transport, and a separate Games tab that carries over the supplied Hexmon simulator mini-games.
+This Flutter Android app is built from the upstream Hex Customiser frontend and core eye engine, with a phone layout, Android BLE transport, and a separate Games tab that carries over the supplied Hexmon simulator mini-games. It also includes a randomly generated Tilt Maze, playable with phone tilt or on-screen arrow controls.
 
 Upstream: https://github.com/thehexpet/hex
 License: GPL-3.0-or-later. Preserve `LICENSE` and `NOTICE`; published builds must make their source available under the same license and credit The Hex Pet.
