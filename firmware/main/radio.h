@@ -24,3 +24,5 @@ void radio_start(uint32_t my_id);             // once, from the pet task, once t
 void radio_hold(radio_hold_t why, bool on);   // off until every hold's let go (on: off at once)
 bool radio_update(pet_t* pet, bool cable);    // the pet task, every frame: a friend's messages in, and near
 bool radio_send(const char* msg);             // a friend message out; false: no friend over the air
+void radio_control_reply_enable(bool enabled); // route link replies to the mobile BLE client during a command
+bool radio_control_reply(const char* line);

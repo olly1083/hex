@@ -55,6 +55,7 @@
 #include "link.h"
 #include "pack.h"
 #include "radio.h"
+#include "game_display.h"
 #include "store.h"
 #include "senses.h"
 #include "wallclock.h"
@@ -104,6 +105,7 @@ static int64_t s_helper_us;
 // a column across the glass, and fast moves would shear.
 static void render_band(int scratch, const band_job_t* j) {
     pet_render_with(s_pet, s_scratch[scratch], j->px, j->w * 2, j->x, j->y, j->w, j->h, PET_FMT_RGB565_SWAPPED, 1);
+    game_display_draw((uint16_t*)j->px, j->x, j->y, j->w, j->h);
 }
 
 static void helper_task(void* arg) {
@@ -569,11 +571,32 @@ static void pet_task(void* arg) {
             if (!st.listen_held && held) voice_end();
             held = st.listen_held;
             const char* words;
-            if (voice_take(&words)) pet_heard(pet, words);  // understood: a nod, then he does it; otherwise a puzzled look
+            if (voice_take(&words)) {
+                const char* game_request = NULL;
+                if (!strcmp(words, "open game TTT")) game_request = "@game open TTT";
+                else if (!strcmp(words, "open game C4")) game_request = "@game open C4";
+                else if (!strcmp(words, "open game BS")) game_request = "@game open BS";
+                else if (!strcmp(words, "open game Dice")) game_request = "@game open Dice";
+                else if (!strcmp(words, "open game RPS")) game_request = "@game open RPS";
+                else if (!strcmp(words, "open game Chess")) game_request = "@game open Chess";
+                if (game_request) {
+                    if (!radio_send(game_request)) ESP_LOGW(TAG, "game request: no phone connected over Bluetooth");
+                } else {
+                    pet_heard(pet, words);  // understood: a nod, then he does it; otherwise a puzzled look
+                }
+            }
         }
         // Power (power.h): the frame rate, the brightness, and whether to doze off or nap
         power_plan_t plan;
         if (senses_take_shake()) power_shaken();  // motion was off: a hard shake counts as a touch
+        static int64_t last_dice_shake;
+        if (senses_take_game_shake()) {
+            const int64_t shaken_at=esp_timer_get_time();
+            if (game_display_is_dice()&&(!last_dice_shake||shaken_at-last_dice_shake>=1500000)) {
+                last_dice_shake=shaken_at;
+                radio_send("@dice shake");
+            }
+        }
         power_step(&st, &sn, pet_screen_motion(pet), board_button_pressed(), dt, &plan);
         charge_step(pet, &st, dt, plan.fps);  // how he charges on USB, or the tally on battery
         senses_set_motion(plan.motion);
@@ -609,8 +632,20 @@ static void pet_task(void* arg) {
         const double case_dirty0 = dirty;
 #endif
         int rects[4 * 12], calm[12];  // (up to twelve windows: its eyes', the battery liquid's surface band, its bubbles)
-        const int nrect = pet_take_dirty_rects(pet, rects, calm, 12);
+        int nrect = pet_take_dirty_rects(pet, rects, calm, 12);
         bool dirty_now = nrect > 0;
+        if (game_display_active()) {
+            // A new snapshot paints the whole panel; later eye updates stay visible above the board.
+            if (game_display_take_frame()) {
+                rects[0] = 0;
+                rects[1] = 0;
+                rects[2] = BOARD_LCD_W;
+                rects[3] = BOARD_LCD_H;
+                calm[0] = 0;
+                nrect = 1;
+                dirty_now = true;
+            }
+        }
         {  // Wi-Fi setup: the QR code replaces his face until setup ends, then he's redrawn whole
             static bool qr_up;
             const bool showing = wifi_setup_state() == WIFI_SETUP_SHOWING;

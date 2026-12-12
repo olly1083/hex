@@ -6,6 +6,7 @@
 #include "look.h"
 #include "store.h"
 
+#include <math.h>
 #include <string.h>
 
 #include "audio.h"
@@ -27,8 +28,19 @@ static int s_preset;
 static float s_batt_t = 100.f, s_batt_pct = -1.f;
 static bool s_batt_usb = true;
 static int s_muted = -1;
-static bool s_motion = true, s_shaken;
-static power_shake_t s_shake;
+static bool s_motion = true, s_shaken, s_game_shaken;
+static power_shake_t s_shake, s_game_shake;
+
+static bool game_shake_step(const float a[3], const float g[3], float dt) {
+    const float accel = sqrtf(a[0]*a[0] + a[1]*a[1] + a[2]*a[2]);
+    const float gyro = sqrtf(g[0]*g[0] + g[1]*g[1] + g[2]*g[2]);
+    const float energy = fabsf(accel - 1.f) + gyro / 400.f;
+    s_game_shake.e += (energy - s_game_shake.e) * (1.f - expf(-dt / 0.12f));
+    s_game_shake.t = s_game_shake.e > 0.8f ? s_game_shake.t + dt : 0.f;
+    if (s_game_shake.t < 0.12f) return false;
+    s_game_shake = (power_shake_t){0};
+    return true;
+}
 
 void senses_set_motion(bool on) {
     if (on == s_motion) return;
@@ -40,6 +52,12 @@ void senses_set_motion(bool on) {
 bool senses_take_shake(void) {
     const bool was = s_shaken;
     s_shaken = false;
+    return was;
+}
+
+bool senses_take_game_shake(void) {
+    const bool was = s_game_shaken;
+    s_game_shaken = false;
     return was;
 }
 
@@ -202,9 +220,12 @@ void senses_update(pet_t* pet, float dt) {
         float ax, ay, gx, gy;
         orient_vector(BOARD_ROTATION, IMU_SCREEN_X(a), IMU_SCREEN_Y(a), &ax, &ay);
         orient_vector(BOARD_ROTATION, IMU_SCREEN_X(g), IMU_SCREEN_Y(g), &gx, &gy);
-        if (!s_motion && power_shake_step(&s_shake, a, g, dt)) {  // motion off: only a hard shake gets through
-            s_shaken = true;
-            senses_set_motion(true);
+        if (game_shake_step(a, g, dt)) s_game_shaken = true;
+        if (power_shake_step(&s_shake, a, g, dt)) {
+            if (!s_motion) {
+                s_shaken = true;
+                senses_set_motion(true);
+            }
         }
         if (s_motion) pet_feed_motion(pet, ax, ay, IMU_SCREEN_Z(a), gx, gy, IMU_SCREEN_Z(g));
     }

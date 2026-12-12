@@ -31,6 +31,8 @@ static void send(const char* fmt, ...) {  // one whole line at a time, so the lo
     va_end(ap);
     if (n < 0) return;
     if (n > (int)sizeof(line) - 2) n = (int)sizeof(line) - 2;
+    line[n] = 0;
+    if (radio_control_reply(line)) return;
     line[n++] = '\n';
     fwrite(line, 1, (size_t)n, stdout);
     fflush(stdout);

@@ -39,3 +39,4 @@ void senses_update(pet_t* pet, float dt);  // every frame, before pet_update
 // after a hard shake, which senses_take_shake() then reports once.
 void senses_set_motion(bool on);
 bool senses_take_shake(void);
+bool senses_take_game_shake(void);

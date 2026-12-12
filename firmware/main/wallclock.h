@@ -31,6 +31,8 @@ bool wallclock_valid(void);                        // true once it knows the tim
 // Set the clock (UTC seconds) from any task, and the time zone too if one's given (a POSIX rule).
 // It's queued and applied on the pet task. With `show`, he shows you the new time.
 void wallclock_set(double unix, const char* tz, bool show);
+bool wallclock_queue_time(const char* command);  // Queue a "time ..." command received over Bluetooth.
+bool wallclock_queue_say(const char* words);    // Queue typed words as a voice command from USB or Bluetooth.
 // Keep the clock honest: napping, the chip counts time on a rough internal oscillator (it drifts by
 // a percent or so), so this checks it against the RTC chip's crystal and nudges it back. Runs if
 // `every_s` seconds have gone by since it last did (0: now). Pet task only.

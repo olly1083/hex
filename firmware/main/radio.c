@@ -1,4 +1,7 @@
 #include "radio.h"
+#include "link.h"
+#include "game_display.h"
+#include "pet.h"
 
 #include <stdio.h>
 #include <stdlib.h>
@@ -16,6 +19,7 @@
 #include "nimble/nimble_port_freertos.h"
 #include "services/gap/ble_svc_gap.h"
 #include "services/gatt/ble_svc_gatt.h"
+#include "wallclock.h"
 
 static const char* TAG = "radio";
 
@@ -43,6 +47,10 @@ static uint16_t s_out_handle;
 static char s_rx[MSG_MAX];  // (the host task's: a message coming in, chunk by chunk)
 static int s_rx_n;
 static bool s_rx_long;
+static bool s_mobile_reply;
+
+void radio_control_reply_enable(bool enabled) { s_mobile_reply = enabled; }
+bool radio_control_reply(const char* line) { return s_mobile_reply && radio_send(line); }
 
 // ------------------------------------------------------------------ what comes in
 
@@ -242,8 +250,38 @@ void radio_hold(radio_hold_t why, bool on) {
 
 bool radio_update(pet_t* pet, bool cable) {
     char m[MSG_MAX];
-    while (s_inq && xQueueReceive(s_inq, m, 0) == pdTRUE)
-        if (!cable) pet_friend_inbox(pet, m);  // (a friend on the cable wins: one at a time)
+    while (s_inq && xQueueReceive(s_inq, m, 0) == pdTRUE) {
+        if (cable && strncmp(m, "@game ", 6)) continue;
+        if (!strncmp(m, "@game ", 6)) {
+            if (!strcmp(m + 6, "APP STILL OPEN ON GAMES")) {
+                game_display_keepalive();
+            } else if (game_display_set(m + 6)) {
+                if (game_display_active() && strncmp(m + 6, "dice ", 5))
+                    pet_set_expression(pet, PET_EXPR_CURIOUS, 2.f);
+                pet_redraw(pet);
+            }
+        } else if (!strncmp(m, "@link ", 6)) {
+            link_cmd_t cmd;
+            if (link_parse(m + 6, &cmd)) {
+                radio_control_reply_enable(true);
+                link_handle(pet, &cmd);
+                radio_control_reply_enable(false);
+            } else if (!strncmp(m + 6, "time ", 5)) {
+                radio_control_reply_enable(true);
+                radio_control_reply(wallclock_queue_time(m + 6) ? "@hex ok time"
+                                                                  : "@hex err time: invalid command or queue full");
+                radio_control_reply_enable(false);
+            } else if (!strncmp(m + 6, "say ", 4)) {
+                radio_control_reply_enable(true);
+                radio_control_reply(wallclock_queue_say(m + 10) ? "@hex ok say"
+                                                                  : "@hex err say: invalid command or queue full");
+                radio_control_reply_enable(false);
+            }
+        } else {
+            pet_friend_inbox(pet, m);  // (a friend on the cable wins: one at a time)
+        }
+    }
+    if (game_display_expire()) pet_redraw(pet);
     static int64_t near_at, retry_at;
     const int64_t now = esp_timer_get_time();
     const uint32_t f = s_friend;

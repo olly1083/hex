@@ -118,6 +118,54 @@ void wallclock_init(i2c_master_bus_handle_t bus) {
 
 // --------------------------------------------------- serial commands (USB-C)
 
+static bool parse_time_command(const char* s, clock_cmd_t* c) {
+    if (strncmp(s, "time ", 5) != 0) return false;
+    char* p;
+    c->unix = strtod(s + 5, &p);
+    if (p == s + 5 || c->unix < 1.6e9 || c->unix > 4.0e9) {
+        ESP_LOGW(TAG, "time: that's not a unix time");
+        return false;
+    }
+    while (*p == ' ') p++;
+    const char* tz = p;
+    while (*p && *p != ' ') p++;
+    const size_t n = (size_t)(p - tz);
+    if (n && (n >= sizeof(c->tz) || !valid_tz(tz, n))) {
+        ESP_LOGW(TAG, "time: that's not a POSIX TZ rule");
+        return false;
+    }
+    memcpy(c->tz, tz, n);
+    c->tz[n] = 0;
+    while (*p == ' ') p++;
+    if (!strcmp(p, "24")) c->h24 = 1;
+    else if (!strcmp(p, "12")) c->h24 = 0;
+    return true;
+}
+
+bool wallclock_queue_time(const char* command) {
+    clock_cmd_t c = {.h24 = -1};
+    if (!parse_time_command(command, &c)) return false;
+    if (!s_cmds || xQueueSend(s_cmds, &c, 0) != pdTRUE) {
+        ESP_LOGW(TAG, "time: command queue is full");
+        return false;
+    }
+    return true;
+}
+
+bool wallclock_queue_say(const char* words) {
+    clock_cmd_t c = {.h24 = -1};
+    if (!words || !*words || strlen(words) >= sizeof(c.say)) {
+        ESP_LOGW(TAG, "say: command is empty or too long");
+        return false;
+    }
+    memcpy(c.say, words, strlen(words) + 1);
+    if (!s_cmds || xQueueSend(s_cmds, &c, 0) != pdTRUE) {
+        ESP_LOGW(TAG, "say: command queue is full");
+        return false;
+    }
+    return true;
+}
+
 static void parse_line(char* s) {
     while (*s == ' ') s++;
     {  // Hex packs arriving (pack.h): the data lines never go through the queue
@@ -144,9 +192,7 @@ static void parse_line(char* s) {
         return;
     }
     if (!strncmp(s, "say ", 4)) {  // for trying voice commands without the mic
-        clock_cmd_t c = {.h24 = -1};
-        strncpy(c.say, s + 4, sizeof(c.say) - 1);
-        xQueueSend(s_cmds, &c, 0);
+        wallclock_queue_say(s + 4);
         return;
     }
     if (!strcmp(s, "wifi setup")) {  // (as BOOT + touch does)
@@ -168,27 +214,7 @@ static void parse_line(char* s) {
         if (*s) ESP_LOGI(TAG, "commands: time <unix seconds> <POSIX TZ> [12|24] | timer <minutes> | say <words> | hello | get | set <key> <value> | state | roll | mute 0|1 | wifi setup | boot");
         return;
     }
-    clock_cmd_t c = {.h24 = -1};
-    char* p;
-    c.unix = strtod(s + 5, &p);
-    if (p == s + 5 || c.unix < 1.6e9 || c.unix > 4.0e9) {
-        ESP_LOGW(TAG, "time: that's not a unix time");
-        return;
-    }
-    while (*p == ' ') p++;
-    const char* tz = p;
-    while (*p && *p != ' ') p++;
-    const size_t n = (size_t)(p - tz);
-    if (n && (n >= sizeof(c.tz) || !valid_tz(tz, n))) {
-        ESP_LOGW(TAG, "time: that's not a POSIX TZ rule");
-        return;
-    }
-    memcpy(c.tz, tz, n);
-    c.tz[n] = 0;
-    while (*p == ' ') p++;
-    if (!strcmp(p, "24")) c.h24 = 1;
-    else if (!strcmp(p, "12")) c.h24 = 0;
-    xQueueSend(s_cmds, &c, 0);  // the pet task applies it
+    (void)wallclock_queue_time(s);
 }
 
 static void serial_task(void* arg) {

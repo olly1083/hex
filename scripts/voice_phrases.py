@@ -80,6 +80,13 @@ SPOKEN = [
     ("remind me in thirty minutes", "remind me in 30 minutes"),
     ("remind me in an hour", "remind me in 1 hour"),
     ("cancel the reminder", "cancel the reminder"),
+    ("play tic tac toe", "open game TTT"),
+    ("play connect four", "open game C4"),
+    ("play battleships", "open game BS"),
+    ("play battle ships", "open game BS"),
+    ("play dice", "open game Dice"),
+    ("play rock paper scissors", "open game RPS"),
+    ("play chess", "open game Chess"),
 ]
 
 # How the board actually heard some of them (from its logs): taken as well, so a near miss of a common one
@@ -112,7 +119,7 @@ def phrases():
                                 "cancel the timer", "cancel", "be quiet", "unmute", "good night", "good morning",
                                 "good boy", "good girl", "good job", "well done", "i love you", "love you")]
     # the little tools
-    out += [(p, None) for p in ("play a game", "lets play a game", "play the maze", "maze game", "roll a dice", "roll the dice", "roll a die", "flip a coin", "heads or tails",
+    out += [(p, None) for p in ("roll a dice", "roll the dice", "roll a die", "flip a coin", "heads or tails",
                                 "yes or no", "should i do it", "start the stopwatch", "start a stopwatch",
                                 "stop the stopwatch", "stopwatch", "open the stopwatch",
                                 "how long has it been")]
