@@ -94,7 +94,10 @@ class HexMobileView(private val activity: MainActivity, private val games: Boole
         @JavascriptInterface fun connect() { ui.post { scan() } }
         @JavascriptInterface fun openGames() { ui.post { loadGames() } }
         @JavascriptInterface fun openCustomizer(mode: String) { ui.post { sendFrame("@game clear"); loadCustomizer(mode) } }
-        @JavascriptInterface fun gameState(state: String) { ui.post { sendGameState(state) } }
+        @JavascriptInterface fun gameState(state: String): Boolean {
+            ui.post { sendGameState(state) }
+            return connected
+        }
         @JavascriptInterface fun invoke(command: String, json: String): String {
             val args = try { JSONObject(json) } catch (_: Exception) { JSONObject() }
             when (command) {
@@ -165,7 +168,7 @@ class HexMobileView(private val activity: MainActivity, private val games: Boole
     private fun sendGameState(state: String) {
         val safe = state.filter { it.isLetterOrDigit() || it == '-' || it == '_' || it == ' ' }
         if (safe.length > 160) return
-        if (safe != "APP STILL OPEN ON GAMES") gameState = safe
+        if (safe != "APP STILL OPEN ON GAMES" && safe != "open Maze") gameState = safe
         if (connected) sendFrame("@game $safe")
     }
     fun permissionsGranted() { if (pendingConnect) { pendingConnect = false; scan() } else autoReconnect() }

@@ -41,11 +41,6 @@ input[type=checkbox]:checked{background:var(--acc)}input[type=checkbox]:checked:
 .sq{height:38px;border-radius:0;border:0;font-size:29px;padding:0;background:#33414f}.sq.l{background:#566a80}.sq.sel{background:var(--acc);outline:3px solid #fff;outline-offset:-3px}.sq.hint{background:#f5c542!important;box-shadow:inset 0 0 0 4px #24313b}.sq.capture{background:#e5484d!important;box-shadow:inset 0 0 0 4px #f5c542}
 .p-w{color:#fff;text-shadow:0 0 2px #000,0 1px 2px #000}.p-b{color:#0a0c0e;text-shadow:0 0 2px #b9c8d6}.sq .new{display:inline-block;animation:pop .35s}
 .bs{height:31px;border-radius:6px;padding:0;background:#16303f}.bs.ship{background:#f2c65d;border:1px solid #fff;box-shadow:inset 0 0 0 1px #8f6e28}.bs.ship::after{content:"";display:block;width:52%;height:78%;margin:auto;background:#24343b;clip-path:polygon(50% 0,100% 34%,82% 100%,18% 100%,0 34%)}.bs.hit{background:#e5484d}.bs.miss{background:#0b1a24;box-shadow:inset 0 0 0 9px #2c5a73}
-.maze{display:grid;grid-template-columns:repeat(9,minmax(0,1fr));width:min(82vw,270px);aspect-ratio:1;margin:10px auto;background:#101a20;border:2px solid #607b86;border-radius:8px;overflow:hidden}
-.mz-cell{display:grid;place-items:center;min-width:0;box-sizing:border-box;border-style:solid;border-color:#78919a;color:#75ead3;font-size:16px;font-weight:800;line-height:1;text-shadow:0 0 8px currentColor}
-.mz-cell.exit{color:#ffd166}.maze-pad{display:grid;grid-template-columns:repeat(3,42px);grid-template-rows:repeat(2,36px);gap:4px;justify-content:center;margin:8px auto}
-.maze-pad [data-dir=up]{grid-column:2}.maze-pad [data-dir=left]{grid-column:1;grid-row:2}.maze-pad [data-dir=down]{grid-column:2;grid-row:2}.maze-pad [data-dir=right]{grid-column:3;grid-row:2}
-.maze-pad button{padding:3px;font-size:18px}
 .bs.hit.new{animation:boom .6s}.bs.miss.new{animation:ripple .7s}
 .dice{display:flex;justify-content:center;gap:14px}.die{width:58px;height:58px;box-sizing:border-box;display:grid;grid-template-columns:repeat(3,1fr);grid-template-rows:repeat(3,1fr);gap:2px;padding:8px;border:0;border-radius:0;background:transparent;box-shadow:none}.die i{width:9px;height:9px;justify-self:center;align-self:center;border-radius:50%;background:transparent}.die i.pip{background:#e5484d;box-shadow:inset -1px -1px 2px #92292e}.die.roll{animation:tumble .18s infinite linear}.die.land{animation:land .6s}
 .rps{font-size:64px;margin:8px 14px;display:inline-block}.rps.shake{animation:fist .38s infinite}.rps.wn{animation:pop .5s;filter:drop-shadow(0 0 14px var(--acc));transform:scale(1.2)}.rps.ls{opacity:.35}
@@ -81,9 +76,6 @@ html.games-embed .cell.X{color:var(--accent)}html.games-embed .cell.O{color:#558
 html.games-embed .g7{grid-template-columns:repeat(7,minmax(30px,38px));gap:3px;padding:5px;border-radius:12px;background:#243039}html.games-embed .c4{height:36px}html.games-embed .c4.R{background:#e5484d!important;border:2px solid #fff!important}html.games-embed .c4.Y{background:#ffd43b!important;border:2px solid #263541!important}
 html.games-embed .chess{grid-template-columns:repeat(8,minmax(28px,38px));box-shadow:0 5px 22px #0002}html.games-embed .sq{height:38px;font-size:27px;background:#6e786e}html.games-embed .sq.l{background:#d9cfbd}html.games-embed .sq.sel{background:var(--accent)}
 html.games-embed .bsg{grid-template-columns:repeat(8,minmax(27px,32px));gap:2px}html.games-embed .bs{height:30px;border-radius:6px;background:#3f6a76}html.games-embed .bs.ship{background:#f2c65d}html.games-embed .bs.hit{background:#e45d4d}html.games-embed .bs.miss{background:#293840;box-shadow:inset 0 0 0 8px #526b70}
-html.games-embed .maze{width:min(82vw,270px)}html.games-embed .mz-cell{font-size:14px}
-html.games-embed .maze-pad{grid-template-columns:repeat(3,40px);grid-template-rows:repeat(2,34px)}
-html.games-embed .maze-pad button{width:40px;height:34px;padding:2px}
 html.games-embed .die{font-size:56px;color:var(--accent)}html.games-embed .rps{font-size:52px}
 @media(max-width:360px){html.games-embed .screen{padding-left:10px;padding-right:10px}html.games-embed .g7{grid-template-columns:repeat(7,minmax(27px,34px))}html.games-embed .c4{height:32px}html.games-embed .chess{grid-template-columns:repeat(8,minmax(27px,34px))}html.games-embed .sq{height:34px}}
 </style></head><body>
@@ -387,56 +379,21 @@ const Chess={name:'Chess',vs:1,init(){this.b=Array(64).fill('');[...'RNBQKBNR'].
   act(i){if(this.w||busy||(opp==='cpu'&&this.t==='b'))return;const p=this.b[i];
     if(this.sel>=0&&this.mv.includes(i)){this.move(this.sel,i);this.sel=-1;this.mv=[];if(!this.w&&opp==='cpu')think(()=>{const m=this.ai();if(m)this.move(m[0],m[1])},1400,'Black is thinking')}
     else if(p&&p[0]==this.t){this.sel=i;this.mv=this.moves(i)}else{this.sel=-1;this.mv=[]}}};
-const MAZE_DIRS=[
-  {key:'up',dx:0,dy:-1,wall:1,opposite:4},
-  {key:'right',dx:1,dy:0,wall:2,opposite:8},
-  {key:'down',dx:0,dy:1,wall:4,opposite:1},
-  {key:'left',dx:-1,dy:0,wall:8,opposite:2}
-];
-const Maze={name:'Tilt Maze',init(){
-    this.n=9;this.walls=Array(this.n*this.n).fill(15);this.pos=0;this.exit=this.walls.length-1;this.moves=0;this.won=false;this.tilt=false;
-    const seen=Array(this.walls.length).fill(false),stack=[0];seen[0]=true;
-    while(stack.length){
-      const i=stack[stack.length-1],r=i/this.n|0,c=i%this.n;
-      const choices=MAZE_DIRS.map(d=>({d,j:(r+d.dy)*this.n+c+d.dx,nr:r+d.dy,nc:c+d.dx}))
-        .filter(q=>q.nr>=0&&q.nr<this.n&&q.nc>=0&&q.nc<this.n&&!seen[q.j]);
-      if(!choices.length){stack.pop();continue}
-      const {d,j}=choices[Math.random()*choices.length|0];
-      this.walls[i]&=~d.wall;this.walls[j]&=~d.opposite;seen[j]=true;stack.push(j)
-    }
-  },
-  html(){
-    const cells=this.walls.map((mask,i)=>{
-      const here=i===this.pos,exit=i===this.exit;
-      return `<div class="mz-cell ${exit?'exit':''}" role="gridcell" aria-label="${here?'Ball, ':''}${exit?'goal':`cell ${i+1}`} " style="border-width:${mask&1?2:0}px ${mask&2?2:0}px ${mask&4?2:0}px ${mask&8?2:0}px">${here?'●':exit?'◆':''}</div>`
-    }).join('');
-    return `<p class="st">${this.won?'Maze solved in '+this.moves+' moves!':this.tilt?'Tilt your phone or use the arrows':'Guide the ball to the gold exit'}</p><div class="maze" role="grid" aria-label="Random 9 by 9 maze">${cells}</div><div class="maze-pad" aria-label="Maze movement"><button class="chip" data-dir="up" aria-label="Move up">↑</button><button class="chip" data-dir="left" aria-label="Move left">←</button><button class="chip" data-dir="down" aria-label="Move down">↓</button><button class="chip" data-dir="right" aria-label="Move right">→</button></div><div class="row"><button class="chip" data-do="enableTilt">${this.tilt?'Tilt enabled':'Enable tilt'}</button><button class="chip" data-do="init">New maze</button></div>`
-  },
-  step(key){
-    if(this.won)return false;
-    const d=MAZE_DIRS.find(x=>x.key===key);if(!d)return false;
-    const r=this.pos/this.n|0,c=this.pos%this.n,nr=r+d.dy,nc=c+d.dx;
-    if(nr<0||nr>=this.n||nc<0||nc>=this.n||(this.walls[this.pos]&d.wall))return false;
-    this.pos=nr*this.n+nc;this.moves++;beep(520,.035);
-    if(this.pos===this.exit){this.won=true;beep(880,.16);flash('Maze complete!');react('win')}
-    return true
-  },
-  async enableTilt(){
-    const D=window.DeviceOrientationEvent;
-    if(!D){flash('Tilt sensor unavailable; use arrows');return}
-    if(typeof D.requestPermission==='function'){
-      try{if(await D.requestPermission()!=='granted'){flash('Tilt permission denied; use arrows');return}}
-      catch(e){flash('Tilt permission failed: '+(e.message||'unknown error'));return}
-    }
-    this.tilt=true;flash('Tilt controls enabled');render()
+const Maze={name:'Tilt Maze',init(){},
+  html(){return `<p class="st big">Runs on Hex</p><p class="st">Connect Hex over Bluetooth, then tap below. Hex draws the maze on its eyes and uses its own tilt sensor; after it starts, the phone can disconnect.</p><div class="row"><button class="chip" data-do="start">Start Maze on Hex</button></div><p class="st">You can also say “play maze” to start it directly on the device.</p>`},
+  start(){
+    if(!(window.parent&&window.parent!==window)&&!window.NovaNative?.gameState){flash('Open the app and connect Hex over Bluetooth first');return}
+    if(!publishGame('open Maze')){flash('Connect Hex over Bluetooth to start the maze');return}
+    flash('Maze start request sent to Hex')
   }};
-const GAMES={TTT,C4,BS,Dice,RPS,Chess,Maze},INTRO={TTT:'Drawing the grid…',C4:'Setting up the frame…',BS:'Scanning the waters…',Dice:'Shaking the cup…',RPS:'Warming up your hand…',Chess:'Pulling out the board…',Maze:'Building a maze…'};
+const GAMES={TTT,C4,BS,Dice,RPS,Chess,Maze},INTRO={TTT:'Drawing the grid…',C4:'Setting up the frame…',BS:'Scanning the waters…',Dice:'Shaking the cup…',RPS:'Warming up your hand…',Chess:'Pulling out the board…',Maze:'Tilt Maze runs on Hex'};
 Object.values(GAMES).forEach(g=>g.init());
 let mirrorGame=true;
 const GAME_KEEPALIVE='APP STILL OPEN ON GAMES';
-function publishGame(data){if(!mirrorGame)data='clear';
-  if(window.parent&&window.parent!==window){try{window.parent.postMessage({type:'nova-game',state:data},'*')}catch(e){}}
-  else if(window.NovaNative?.gameState)NovaNative.gameState(data)}
+function publishGame(data){if(!mirrorGame&&data!=='open Maze')data='clear';
+  if(window.parent&&window.parent!==window){try{window.parent.postMessage({type:'nova-game',state:data},'*');return true}catch(e){return false}}
+  else if(window.NovaNative?.gameState)return NovaNative.gameState(data)!==false;
+  return false}
 function syncDeviceGame(){const g=GAMES[gm];let data='';
   if(gm==='TTT')data='ttt '+g.b.map(q=>q||'-').join('');
   else if(gm==='C4')data='c4 '+g.b.map(q=>q||'-').join('');
@@ -455,20 +412,6 @@ addEventListener('devicemotion',e=>{
     g&&Number.isFinite(g.x)&&Number.isFinite(g.y)&&Number.isFinite(g.z)?Math.abs(Math.hypot(g.x,g.y,g.z)-9.81):0;
   const t=performance.now();
   if(magnitude>11&&(!phoneShakeAt||t-phoneShakeAt>1300)){phoneShakeAt=t;Dice.roll()}
-});
-let mazeMoveAt=0;
-addEventListener('deviceorientation',e=>{
-  if(!watch||gm!=='Maze'||!Maze.tilt||document.hidden||busy)return;
-  const beta=e.beta,gamma=e.gamma;
-  if(!Number.isFinite(beta)||!Number.isFinite(gamma))return;
-  const x=Math.abs(gamma),y=Math.abs(beta),t=performance.now();
-  if(Math.max(x,y)<12||t-mazeMoveAt<180)return;
-  mazeMoveAt=t;Maze.step(x>y?(gamma>0?'right':'left'):(beta>0?'down':'up'));render()
-});
-addEventListener('keydown',e=>{
-  if(!watch||gm!=='Maze'||document.hidden)return;
-  const dir={ArrowUp:'up',ArrowRight:'right',ArrowDown:'down',ArrowLeft:'left',w:'up',d:'right',s:'down',a:'left'}[e.key];
-  if(dir){e.preventDefault();if(Maze.step(dir))render()}
 });
 setInterval(()=>{if(mirrorGame&&watch){syncDeviceGame();publishGame(GAME_KEEPALIVE)}},20_000);
 function openGameFromDevice(game){

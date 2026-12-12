@@ -255,6 +255,10 @@ bool radio_update(pet_t* pet, bool cable) {
         if (!strncmp(m, "@game ", 6)) {
             if (!strcmp(m + 6, "APP STILL OPEN ON GAMES")) {
                 game_display_keepalive();
+            } else if (!strcmp(m + 6, "open Maze")) {
+                game_display_set("clear");
+                pet_heard(pet, "play a game");
+                pet_redraw(pet);
             } else if (game_display_set(m + 6)) {
                 if (game_display_active() && strncmp(m + 6, "dice ", 5))
                     pet_set_expression(pet, PET_EXPR_CURIOUS, 2.f);
