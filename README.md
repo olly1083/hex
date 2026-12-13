@@ -115,7 +115,8 @@ To give him a particular look instead of a random one, edit `firmware/main/pet_l
 
 **Voice commands** work offline (Espressif's ESP-SR speech model) and only while your finger is
 down, so he never acts on something he overheard. Try "what time is it", "set a timer for five
-minutes", "how long is left", "stop", "good boy", "good night", "be quiet". The full list is in
+minutes", "how long is left", "show me the weather", "what's the weather", "will it rain", "stop",
+"good boy", "good night", "be quiet". The full list is in
 `scripts/voice_phrases.py`.
 
 ## The clock

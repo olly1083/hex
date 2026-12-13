@@ -1766,6 +1766,7 @@ pet_command_t parseCommand(const char* text, float* secs) {
         return PET_CMD_BREAK;
     }
     if (ws.seq("how", "long") && (ws.has("been") || ws.has("going"))) return PET_CMD_STOPWATCH_SHOW;
+    if (ws.has("weather") || ws.has("forecast")) return PET_CMD_WEATHER;
     if (ws.has("maze") || ws.has("game")) return PET_CMD_GAME;
     if (ws.has("dice") || ws.has("die") || ws.has("dices")) return PET_CMD_DICE;
     if (ws.has("coin") || (ws.has("heads") && ws.has("tails")) || ws.seq("heads", "or")) return PET_CMD_COIN;
@@ -7426,6 +7427,10 @@ struct pet {
                     break;
                 case PET_CMD_DICE: rollDice(); break;
                 case PET_CMD_GAME: startMaze(); break;
+                case PET_CMD_WEATHER:
+                    if (wxKind) showWeather(wxKind, wxDay);
+                    else playSequence(kNope, SEQ_N(kNope));
+                    break;
                 case PET_CMD_COIN: flipCoin(); break;
                 case PET_CMD_YESNO:  // a think first (looking up one way, then the other), then the answer
                     playSequence(kPonder, SEQ_N(kPonder));

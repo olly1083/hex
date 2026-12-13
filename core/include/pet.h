@@ -567,7 +567,8 @@ typedef enum {
     PET_CMD_DIAL,       /* "set a timer", "focus", "set an alarm", "remind me" with no time said: its eyes show
                            one (the last used) and you wind it round the edge to any time, then tap or BOOT.
                            The number: 0 a timer, 1 a focus session, 2 the alarm, 3 a reminder; + 10 every day */
-    PET_CMD_GAME        /* "play a game", "maze": a new maze every time; tilt him to roll the ball to the goal */
+    PET_CMD_GAME,       /* "play a game", "maze": a new maze every time; tilt him to roll the ball to the goal */
+    PET_CMD_WEATHER     /* "show me the weather", "what's the forecast": show the latest weather */
 } pet_command_t;
 /* An alarm or reminder's time, as pet_parse_command gives it: minutes past midnight
  * (local), + 1440 if it was sure of am / pm (otherwise whichever comes next), + 2880 if
