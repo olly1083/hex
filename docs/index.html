@@ -1,0 +1,63 @@
+﻿<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Nova / Hex Web Flasher</title>
+  <style>
+    :root { --bg:#0b0f14; --card:#141a22; --text:#e8eef6; --muted:#9fb0c3; --accent:#7cf2c8; --warn:#ff7a7a; }
+    body { margin:0; font-family: system-ui, -apple-system, Segoe UI, Roboto, sans-serif; background:linear-gradient(180deg,#0b0f14,#111925); color:var(--text); }
+    .wrap { max-width: 820px; margin: 0 auto; padding: 40px 20px 64px; }
+    .card { background:var(--card); border:1px solid #223042; border-radius:16px; padding:24px; box-shadow:0 10px 30px rgba(0,0,0,.25); }
+    h1 { margin:0 0 8px; font-size: 2rem; }
+    p { line-height:1.5; color:var(--muted); }
+    .row { display:flex; gap:16px; flex-wrap:wrap; align-items:center; margin:20px 0; }
+    .btn-note { font-size:.95rem; color:var(--muted); }
+    .box { background:#0d131b; border:1px solid #263446; border-radius:12px; padding:14px 16px; margin-top:16px; }
+    .warn { color:#ffd0d0; }
+    a { color:var(--accent); }
+    code { background:#0d131b; padding:2px 6px; border-radius:6px; }
+    ul { color:var(--muted); }
+    .small { font-size:.92rem; }
+  </style>
+  <script type="module" src="https://unpkg.com/esp-web-tools@10/dist/web/install-button.js?module"></script>
+</head>
+<body>
+  <div class="wrap">
+    <div class="card">
+      <h1>Nova / Hex Web Flasher</h1>
+      <p>Flash the latest firmware to your device from your browser. No ESP-IDF install needed.</p>
+
+      <div class="row">
+        <esp-web-install-button manifest="manifest.json">
+          <button slot="activate" style="background:#7cf2c8;color:#062016;border:0;padding:14px 20px;border-radius:10px;font-size:1rem;font-weight:700;cursor:pointer;">
+            Select COM port &amp; Flash
+          </button>
+          <span slot="unsupported" class="warn">This browser doesn't support Web Serial. Use Chrome or Edge on desktop.</span>
+        </esp-web-install-button>
+        <span class="btn-note">Works in Chrome / Edge over USB.</span>
+      </div>
+
+      <div class="box">
+        <strong>How to flash</strong>
+        <ul>
+          <li>Plug the device in over USB.</li>
+          <li>Click <b>Select COM port &amp; Flash</b> and pick the device (usually the ESP32-S3 / USB JTAG/serial port).</li>
+          <li>Choose <b>Install</b> (or <b>Erase</b> if you want a clean flash).</li>
+          <li>Wait for flashing to finish, then the device resets automatically.</li>
+        </ul>
+        <p class="small warn">If the port is busy, close any serial monitor / PC monitor script first.</p>
+      </div>
+
+      <div class="box">
+        <strong>What this installs</strong>
+        <p class="small">A merged firmware image (bootloader + partition table + app + voice model) for ESP32-S3 16MB flash. File: <a href="firmware/merged-firmware.bin">merged-firmware.bin</a></p>
+        <p class="small">Version: <span id="ver">loading...</span></p>
+      </div>
+    </div>
+  </div>
+  <script>
+    fetch('version.txt').then(r => r.ok ? r.text() : Promise.reject()).then(t => { document.getElementById('ver').textContent = t.trim(); }).catch(() => { document.getElementById('ver').textContent = 'see repo'; });
+  </script>
+</body>
+</html>

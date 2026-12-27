@@ -1,4 +1,5 @@
-// Hex firmware: the eye engine (../core) running on the Waveshare ESP32-S3-Touch-AMOLED-1.75.
+// Nova firmware (based on Hex by The Hex Pet): the eye engine (../core) running on the Waveshare
+// ESP32-S3-Touch-AMOLED-1.75.
 // The engine does all the thinking and drawing. This file gives it the time and the senses, and
 // gets its pixels onto the panel as fast and as cleanly as it can.
 //
@@ -31,10 +32,12 @@
 
 #include <assert.h>
 
+#include <math.h>
 #include <string.h>
 #include <sys/time.h>
 
 #include "audio.h"
+#include "gfx.h"
 #include "board.h"
 #include "driver/gpio.h"
 #include "esp_attr.h"
@@ -51,14 +54,18 @@
 #include "freertos/semphr.h"
 #include "pet.h"
 #include "look.h"
+#include "monitor.h"
 #include "power.h"
 #include "link.h"
 #include "pack.h"
+#include "pc_control.h"
+#include "spotify.h"
 #include "radio.h"
 #include "game_display.h"
 #include "store.h"
 #include "senses.h"
 #include "wallclock.h"
+#include "wifi_time.h"
 #include "charge.h"
 #include "esp_sleep.h"
 #include "voice.h"
@@ -103,9 +110,18 @@ static int64_t s_helper_us;
 // The engine draws ready-turned for the case (pet_set_screen_turn), so a band is the panel's own
 // rows, sent in the order the glass refreshes. Turning the picture afterwards would make each band
 // a column across the glass, and fast moves would shear.
+static const char* volatile s_face_warn;
+static uint16_t volatile s_face_warn_color = RGB(255, 60, 60);
+
 static void render_band(int scratch, const band_job_t* j) {
     pet_render_with(s_pet, s_scratch[scratch], j->px, j->w * 2, j->x, j->y, j->w, j->h, PET_FMT_RGB565_SWAPPED, 1);
     game_display_draw((uint16_t*)j->px, j->x, j->y, j->w, j->h);
+    pc_control_draw((uint16_t*)j->px, j->x, j->y, j->w, j->h);
+    const char* warn = s_face_warn;
+    if (warn && !game_display_active() && !pc_control_is_open()) {
+        gfx_t g = {.px = (uint16_t*)j->px, .x = j->x, .y = j->y, .w = j->w, .h = j->h};
+        gfx_text(&g, BOARD_LCD_W / 2, 28, warn, 2, 20, s_face_warn_color);
+    }
 }
 
 static void helper_task(void* arg) {
@@ -565,6 +581,44 @@ static void pet_task(void* arg) {
                 was_asleep = st.asleep;
             }
         }
+        {  // PC working hard: pulse the eyes red and warn when CPU or GPU is 90%+
+            static bool hot_active;
+            static float saved_eye_color;
+            static int eye_color_idx = -2;
+            if (eye_color_idx == -2) eye_color_idx = pet_param_find("eye.color");
+            int pc[4] = {0};
+            const bool hot = monitor_values(pc) && !st.asleep && (pc[0] >= 90 || pc[3] >= 90);
+            if (hot) {
+                const bool cpu_hot = pc[0] >= 90;
+                const bool gpu_hot = pc[3] >= 90;
+                if (!hot_active) {
+                    if (eye_color_idx >= 0) saved_eye_color = pet_param_get(pet, eye_color_idx);
+                    pet_set_expression(pet, PET_EXPR_SCARED, 2.0f);
+                }
+                hot_active = true;
+                s_face_warn = (cpu_hot && gpu_hot) ? "SYSTEM OVERLOAD!!"
+                              : cpu_hot            ? "CPU OVERLOAD!"
+                                                   : "GPU OVERLOAD!";
+                s_face_warn_color = RGB(255, 60, 60);
+                if (eye_color_idx >= 0) {
+                    const float pulse = 0.5f + 0.5f * sinf((float)start / 1000000.0f * 6.28318f);
+                    const unsigned red = (unsigned)(80.f + 175.f * pulse);
+                    pet_param_set(pet, eye_color_idx, (float)(red << 16));  // RGB(red, 0, 0)
+                }
+            } else if (hot_active) {
+                if (eye_color_idx >= 0) pet_param_set(pet, eye_color_idx, saved_eye_color);
+                hot_active = false;
+                s_face_warn = NULL;
+            } else if (s_face_warn && (s_face_warn[0] == 'C' || s_face_warn[0] == 'G' || s_face_warn[0] == 'S')) {
+                s_face_warn = NULL;
+            }
+            if (!hot_active && wifi_update_available()) {
+                s_face_warn = "UPDATE AVAILABLE - FLASH";
+                s_face_warn_color = RGB(120, 220, 255);
+            } else if (!hot_active && s_face_warn && s_face_warn[0] == 'U') {
+                s_face_warn = NULL;
+            }
+        }
         {  // voice commands: he listens while the screen is double-tapped and held (press-to-talk)
             static int held;
             if (st.listen_held && !held) voice_begin();
@@ -582,6 +636,23 @@ static void pet_task(void* arg) {
                 if (game_request) {
                     if (!radio_send(game_request)) ESP_LOGW(TAG, "game request: no phone connected over Bluetooth");
                 } else {
+                    // Spotify over Wi-Fi: the engine understands the words and reacts; the Wi-Fi task sends it on
+                    const pet_command_t cmd = pet_parse_command(words, NULL);
+                    if (cmd == PET_CMD_MUSIC_PLAY || cmd == PET_CMD_MUSIC_PAUSE || cmd == PET_CMD_MUSIC_NEXT ||
+                        cmd == PET_CMD_MUSIC_PREV || cmd == PET_CMD_VOLUME_UP || cmd == PET_CMD_VOLUME_DOWN) {
+                        if (spotify_has_login()) {
+                            spotify_command(cmd == PET_CMD_MUSIC_PLAY    ? SPOTIFY_PLAY
+                                            : cmd == PET_CMD_MUSIC_PAUSE ? SPOTIFY_PAUSE
+                                            : cmd == PET_CMD_MUSIC_NEXT  ? SPOTIFY_NEXT
+                                            : cmd == PET_CMD_MUSIC_PREV  ? SPOTIFY_PREV
+                                            : cmd == PET_CMD_VOLUME_UP   ? SPOTIFY_VOL_UP
+                                                                         : SPOTIFY_VOL_DOWN);
+                            wifi_remote_begin();  // (Wi-Fi off: bring it up for it)
+                            ESP_LOGI(TAG, "voice: %s -> Spotify", words);
+                        } else {
+                            ESP_LOGW(TAG, "voice: %s, but Spotify isn't signed in yet", words);
+                        }
+                    }
                     pet_heard(pet, words);  // understood: a nod, then he does it; otherwise a puzzled look
                 }
             }
@@ -599,6 +670,20 @@ static void pet_task(void* arg) {
         }
         power_step(&st, &sn, pet_screen_motion(pet), board_button_pressed(), dt, &plan);
         charge_step(pet, &st, dt, plan.fps);  // how he charges on USB, or the tally on battery
+        // the PC remote: the screen stays lit and he doesn't doze off under it
+        const bool pc_open = pc_control_update(game_display_active() || wifi_setup_state() == WIFI_SETUP_SHOWING);
+        static bool pc_was_open;
+        if (pc_open) {
+            plan.doze = false;
+            plan.nap = false;
+            plan.brightness = POWER_BRIGHTNESS;
+            plan.fps = POWER_FPS;  // touch is read once a frame: any slower and a quick swipe is missed
+        }
+        // Wi-Fi can't live through light sleep: let it go first, then nap
+        wifi_pause(plan.nap);
+        if (plan.nap && wifi_is_up()) plan.nap = false;
+        if (pc_was_open && !pc_open) pet_redraw(pet);  // his face back, all of it
+        pc_was_open = pc_open;
         senses_set_motion(plan.motion);
         if (plan.doze) pet_event(pet, PET_EVENT_SLEEP, 1.f);
         if (plan.brightness != brightness) {
@@ -645,6 +730,14 @@ static void pet_task(void* arg) {
                 nrect = 1;
                 dirty_now = true;
             }
+        }
+        if (pc_open) {  // the remote covers him: paint the whole panel, and only when it changes
+            dirty_now = pc_control_take_frame();
+            nrect = dirty_now ? 1 : 0;
+            rects[0] = rects[1] = 0;
+            rects[2] = BOARD_LCD_W;
+            rects[3] = BOARD_LCD_H;
+            calm[0] = 0;
         }
         {  // Wi-Fi setup: the QR code replaces his face until setup ends, then he's redrawn whole
             static bool qr_up;
@@ -839,8 +932,9 @@ void app_main(void) {
     senses_init();
     if (!board_haptic_init()) ESP_LOGI(TAG, "no haptics fitted");
 #define HELP_TRIPLE "triple = the weather, "
-    ESP_LOGI(TAG, "Hex is up. Touch: tap = poke, double tap = giggle, double tap + hold = talk (a voice command), rub = pet, hold = battery, swipe = flick / "
+    ESP_LOGI(TAG, "Nova is up. Touch: tap = poke, double tap = giggle, double tap + hold = talk (a voice command), rub = pet, hold = battery, swipe = flick / "
                   "down = sleep / up = perk up, circles = dizzy. BOOT: click = timer / clock / battery, double = new eyes, "
                   HELP_TRIPLE "hold = next look, 6 s = factory reset");
+    spotify_init();
     xTaskCreatePinnedToCore(pet_task, "pet", 16384, NULL, 5, NULL, 1);
 }

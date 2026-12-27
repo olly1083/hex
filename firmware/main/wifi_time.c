@@ -26,7 +26,9 @@
 #include "freertos/event_groups.h"
 #include "freertos/task.h"
 #include "lwip/sockets.h"
+#include "pc_control.h"
 #include "radio.h"
+#include "spotify.h"
 #include "store.h"
 #include "wallclock.h"
 
@@ -40,7 +42,7 @@ static const char* TAG = "wifi";
 #define JOIN_TIMEOUT_MS 15000
 #define SNTP_TIMEOUT_MS 10000
 
-enum { EV_GOT_IP = 1, EV_FAILED = 2, EV_SETUP = 4, EV_CANCEL = 8, EV_SAVED = 16 };
+enum { EV_GOT_IP = 1, EV_FAILED = 2, EV_SETUP = 4, EV_CANCEL = 8, EV_SAVED = 16, EV_REMOTE = 32 };
 static EventGroupHandle_t s_ev;
 static esp_netif_t *s_sta, *s_ap;
 static volatile wifi_setup_t s_state;
@@ -75,6 +77,7 @@ static void on_wifi(void* arg, esp_event_base_t base, int32_t id, void* data) {
         if (s_retries++ < 3) esp_wifi_connect();  // a few quick retries before giving up on this round
         else xEventGroupSetBits(s_ev, EV_FAILED);
     } else if (base == IP_EVENT && id == IP_EVENT_STA_GOT_IP) {
+        s_retries = 0;
         xEventGroupSetBits(s_ev, EV_GOT_IP);
     }
 }
@@ -183,7 +186,10 @@ static bool json_num(const char* p, const char* key, double* v) {
     return true;
 }
 
-static int weather_of_wmo(int c) {
+// WMO weather code -> pet_weather_t, with the wind (km/h) when the sky is dry: a blustery clear or
+// cloudy day shows as windy, so his eyes get blown about; wet or stormy weather keeps its own look.
+static int weather_of_wmo(int c, double wind_kmh) {
+    if (c <= 3 && wind_kmh >= 30.0) return 7;               // windy (clear to overcast, fresh breeze or more)
     if (c <= 1) return 1;                                   // clear (mainly clear)
     if (c <= 3) return 2;                                   // partly cloudy, overcast
     if (c == 45 || c == 48) return 6;                       // fog
@@ -196,9 +202,10 @@ static int weather_of_wmo(int c) {
 static bool fetch_weather(void) {
     float lat, lon;
     if (!store_get_place(&lat, &lon, NULL, 0)) return false;
-    char url[200];
+    char url[260];
     snprintf(url, sizeof(url),
-             "http://api.open-meteo.com/v1/forecast?latitude=%.3f&longitude=%.3f&current=weather_code,temperature_2m,is_day",
+             "http://api.open-meteo.com/v1/forecast?latitude=%.3f&longitude=%.3f&current=weather_code,temperature_2m,is_day,"
+             "wind_speed_10m&wind_speed_unit=kmh",
              lat, lon);
     static char body[1536];
     if (http_get(url, body, sizeof(body)) <= 0) {
@@ -206,14 +213,15 @@ static bool fetch_weather(void) {
         return false;
     }
     const char* cur = strstr(body, "\"current\":{");
-    double code, temp, day;
+    double code, temp, day, wind = 0.0;
     if (!json_num(cur, "weather_code", &code) || !json_num(cur, "temperature_2m", &temp) || !json_num(cur, "is_day", &day))
         return false;
-    s_wx_kind = weather_of_wmo((int)code);
+    json_num(cur, "wind_speed_10m", &wind);  // (optional: calm if it's missing)
+    s_wx_kind = weather_of_wmo((int)code, wind);
     s_wx_temp = (float)temp;
     s_wx_day = day > 0.5;
     s_wx_new = true;
-    ESP_LOGI(TAG, "the weather: code %d (%s), %.1f C", (int)code, s_wx_day ? "day" : "night", temp);
+    ESP_LOGI(TAG, "the weather: code %d (%s, wind %.0f km/h), %.1f C", (int)code, s_wx_day ? "day" : "night", wind, temp);
     return true;
 }
 
@@ -361,16 +369,17 @@ static void html_escape(const char* s, char* out, size_t n) {
 
 static const char kPageTop[] =
     "<!doctype html><html><head><meta charset=utf-8><meta name=viewport content='width=device-width,initial-scale=1'>"
-    "<title>Hex</title><style>"
-    "body{font-family:-apple-system,system-ui,sans-serif;background:#0b0b10;color:#eee;margin:0;padding:24px;max-width:460px}"
-    "h1{font-size:22px;margin:0 0 4px}p{color:#aab;margin:0 0 18px}"
+    "<title>Nova</title><style>"
+    "body{font-family:-apple-system,system-ui,sans-serif;background:#07090c;color:#e9f1ef;margin:0 auto;padding:24px;max-width:460px}"
+    "h1{font-size:24px;letter-spacing:-0.02em;margin:0 0 4px}p{color:#93a3a8;margin:0 0 18px}"
     "label.n{display:flex;justify-content:space-between;align-items:center;padding:14px 16px;margin:0 0 8px;"
-    "background:#1a1a24;border-radius:12px;font-size:17px}label.n input{margin-right:12px}"
+    "background:#12171c;border:1px solid #222a31;border-radius:14px;font-size:17px}label.n input{margin-right:12px}"
     "input[type=password],input[type=text]{width:100%;box-sizing:border-box;font-size:17px;padding:14px 16px;"
-    "border-radius:12px;border:0;background:#1a1a24;color:#eee;margin:6px 0 14px}"
-    "button{width:100%;font-size:18px;padding:15px;border:0;border-radius:12px;background:#9cf2d2;color:#06261d;font-weight:600}"
-    "small{color:#778}h2{font-size:17px;margin:22px 0 6px}</style></head><body><h1>Hex's Wi-Fi</h1>"
-    "<p>He only uses it for the time and the weather.</p><form method=post action=/save onsubmit='tz.value=posixTZ();zone.value=Intl.DateTimeFormat().resolvedOptions().timeZone||\"\"'>"
+    "border-radius:14px;border:1px solid #222a31;background:#12171c;color:#e9f1ef;margin:6px 0 14px}"
+    "button{width:100%;font-size:18px;padding:15px;border:0;border-radius:14px;background:#5fe9c3;color:#03140f;font-weight:700}"
+    "small{color:#6f8086}h2{font-size:15px;letter-spacing:0.06em;text-transform:uppercase;color:#93a3a8;margin:22px 0 6px}"
+    "</style></head><body><h1>Nova's Wi-Fi</h1>"
+    "<p>He uses it for the time, the weather and Spotify.</p><form method=post action=/save onsubmit='tz.value=posixTZ();zone.value=Intl.DateTimeFormat().resolvedOptions().timeZone||\"\"'>"
     "<h2>Your town</h2><input type=text name=town placeholder='e.g. Boston, or Boston, UK' value=\"%TOWN%\">"
     "<h2>Network</h2>";
 
@@ -498,7 +507,7 @@ static esp_err_t save(httpd_req_t* req) {
     snprintf(msg, sizeof(msg),
              "<!doctype html><meta charset=utf-8><meta name=viewport content='width=device-width,initial-scale=1'>"
              "<body style='font-family:system-ui;background:#0b0b10;color:#eee;padding:24px'><h2>Joining %s</h2>"
-             "<p>Watch Hex: he shows you the time once he's on, and triple-press BOOT for the weather. You can close this.</p></body>",
+             "<p>Watch Nova: he shows you the time once he's on, and triple-press BOOT for the weather. You can close this.</p></body>",
              name);
     httpd_resp_send(req, msg, HTTPD_RESP_USE_STRLEN);
     if (s_new_ssid[0]) xEventGroupSetBits(s_ev, EV_SAVED);
@@ -573,11 +582,11 @@ static void run_setup(void) {
         return;
     }
     scan_networks();
-    // His own network: "Hex-" plus the last two bytes of his MAC address, so two Hexes in one room
+    // His own network: "Nova-" plus the last two bytes of his MAC address, so two Novas in one room
     // don't clash. A fresh 8-letter password every time (no 0/o, 1/l/i, so it's easy to type).
     uint8_t mac[6];
     esp_read_mac(mac, ESP_MAC_WIFI_SOFTAP);
-    snprintf(s_ap_ssid, sizeof(s_ap_ssid), "Hex-%02X%02X", mac[4], mac[5]);
+    snprintf(s_ap_ssid, sizeof(s_ap_ssid), "Nova-%02X%02X", mac[4], mac[5]);
     static const char kChars[] = "abcdefghjkmnpqrstuvwxyz23456789";
     for (int i = 0; i < 8; i++) s_ap_pass[i] = kChars[esp_random() % (sizeof(kChars) - 1)];
     s_ap_pass[8] = 0;
@@ -634,6 +643,85 @@ static void run_setup(void) {
     ESP_LOGI(TAG, "setup: %s", ok ? "joined, and the time's set" : "couldn't join");
 }
 
+// ------------------------------------------------------- staying online for Spotify
+//
+// With a Spotify login and a saved network, Wi-Fi comes on at start-up and stays on, so the remote
+// is ready the moment it's swiped open. It drops for a nap (light sleep can't keep it) and for the
+// setup page. It runs on this task so the clock and the weather share the one connection.
+
+static volatile bool s_pause, s_up, s_online;
+
+void wifi_pause(bool pause) { s_pause = pause; }
+bool wifi_is_up(void) { return s_up; }
+bool wifi_online(void) { return s_online; }
+
+static bool want_online(void) {
+    store_wifi_t known[STORE_WIFI_MAX];
+    return store_get_wifis(known) && spotify_has_login();
+}
+
+// Returns when it can't join, or Wi-Fi is wanted for something else.
+#define FW_VERSION "2026-12-27"
+#define FW_VERSION_URL "https://raw.githubusercontent.com/olly1083/hex/bt-app-and-games/docs/version.txt"
+static volatile bool s_update_available;
+
+bool wifi_update_available(void) { return s_update_available; }
+const char* wifi_fw_version(void) { return FW_VERSION; }
+
+static void check_update(void) {
+    static bool checked;
+    if (checked || s_update_available) return;
+    char remote[32] = {0};
+    if (http_get(FW_VERSION_URL, remote, sizeof(remote)) <= 0) return;
+    for (int i = 0; remote[i]; i++) {
+        if (remote[i] == '\r' || remote[i] == '\n' || remote[i] == ' ' || remote[i] == '\t') { remote[i] = 0; break; }
+    }
+    if (remote[0] && strcmp(remote, FW_VERSION) != 0) {
+        s_update_available = true;
+        ESP_LOGI(TAG, "update available: current=%s latest=%s", FW_VERSION, remote);
+    }
+    checked = true;
+}
+
+static void run_online(void) {
+    s_up = true;
+    if (!wifi_on(WIFI_MODE_STA)) {
+        pc_control_show(false, -1, "NO MEMORY", "WILL TRY AGAIN");
+        s_up = false;
+        return;
+    }
+    int64_t next_time = 0, next_wx = 0;
+    bool joined = false;
+    while (!s_pause && !(xEventGroupGetBits(s_ev) & EV_SETUP)) {
+        if (!joined || (xEventGroupGetBits(s_ev) & EV_FAILED)) {
+            s_online = false;
+            spotify_disconnect();
+            joined = join_known();
+            if (!joined) {
+                pc_control_show(false, -1, "NO WI-FI", "WILL TRY AGAIN");
+                break;
+            }
+            s_online = true;
+            check_update();
+        }
+        const int64_t now = esp_timer_get_time();
+        float lat, lon;
+        if (now >= next_time) {
+            const bool ok = fetch_time(NULL, !wallclock_valid());
+            next_time = now + (int64_t)(ok ? SYNC_EVERY_S : WEATHER_EVERY_S) * 1000000;
+        }
+        if (now >= next_wx && store_get_place(&lat, &lon, NULL, 0)) {
+            fetch_weather();
+            next_wx = now + (int64_t)WEATHER_EVERY_S * 1000000;
+        }
+        spotify_step();
+    }
+    s_online = false;
+    spotify_disconnect();
+    wifi_off();
+    s_up = false;
+}
+
 // ------------------------------------------------------------------ the task
 
 static void wifi_task(void* arg) {
@@ -641,6 +729,14 @@ static void wifi_task(void* arg) {
     int64_t next_time = esp_timer_get_time(), next_wx = next_time;
     int away = 0;  // tries in a row without one of its networks near (at school: it backs off)
     for (;;) {
+        if (want_online()) {
+            if (!s_pause) run_online();
+            // napping: look again soon. Couldn't join: in a minute, or as soon as the remote's opened.
+            const EventBits_t e = xEventGroupWaitBits(s_ev, EV_SETUP | EV_REMOTE, pdTRUE, pdFALSE,
+                                                      pdMS_TO_TICKS(s_pause ? 500 : 60000));
+            if (e & EV_SETUP) run_setup();
+            continue;
+        }
         int64_t now = esp_timer_get_time();
         float lat, lon;
         const bool place = store_get_place(&lat, &lon, NULL, 0);
@@ -658,9 +754,14 @@ static void wifi_task(void* arg) {
         }
         const int64_t next = place && next_wx < next_time ? next_wx : next_time;
         const int64_t wait_ms = (next - esp_timer_get_time()) / 1000;
-        const EventBits_t b = xEventGroupWaitBits(s_ev, EV_SETUP, pdTRUE, pdFALSE,
+        const EventBits_t b = xEventGroupWaitBits(s_ev, EV_SETUP | EV_REMOTE, pdTRUE, pdFALSE,
                                                   pdMS_TO_TICKS(wait_ms > 0 ? (wait_ms < 3600000 ? wait_ms : 3600000) : 1));
         if (b & EV_SETUP) run_setup();
+        else if ((b & EV_REMOTE) && !want_online()) {  // the remote, with something still to set up
+            store_wifi_t known[STORE_WIFI_MAX];
+            if (!store_get_wifis(known)) pc_control_show(false, -1, "NO WI-FI", "HOLD BOOT AND SCREEN");
+            else pc_control_show(false, -1, "NO LOGIN", "RUN THE SETUP SCRIPT");
+        }
     }
 }
 
@@ -672,11 +773,15 @@ void wifi_time_start(void) {
     s_ap = esp_netif_create_default_wifi_ap();
     esp_event_handler_register(WIFI_EVENT, ESP_EVENT_ANY_ID, on_wifi, NULL);
     esp_event_handler_register(IP_EVENT, IP_EVENT_STA_GOT_IP, on_wifi, NULL);
-    xTaskCreatePinnedToCore(wifi_task, "wifi", 4096, NULL, 2, NULL, 0);
+    xTaskCreatePinnedToCore(wifi_task, "wifi", 9216, NULL, 2, NULL, 0);
 }
 
 void wifi_setup_begin(void) {
     if (s_ev && s_state == WIFI_SETUP_OFF) xEventGroupSetBits(s_ev, EV_SETUP);
+}
+
+void wifi_remote_begin(void) {
+    if (s_ev) xEventGroupSetBits(s_ev, EV_REMOTE);
 }
 
 void wifi_setup_cancel(void) {

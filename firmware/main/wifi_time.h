@@ -21,6 +21,10 @@ typedef enum {
 void wifi_time_start(void);          // call once the pet task is running; starts the start-up and daily syncs
 void wifi_setup_begin(void);         // BOOT + touch
 void wifi_setup_cancel(void);        // BOOT again
+void wifi_remote_begin(void);        // the Spotify remote opened (or its login arrived): look again now
+void wifi_pause(bool pause);         // true while he wants to nap: the kept connection goes off
+bool wifi_is_up(void);               // the kept connection still has the radio
+bool wifi_online(void);              // ...and it's joined
 wifi_setup_t wifi_setup_state(void);
 const char* wifi_setup_qr(void);     // the QR code's text: his network's name and password
 // How the last setup went, reported once: 1 joined (and the time is set), -1 couldn't join,
@@ -28,3 +32,6 @@ const char* wifi_setup_qr(void);     // the QR code's text: his network's name a
 int wifi_setup_result(void);
 // The weather, when a new reading's come in (pet_weather_t, °C, day or night): for pet_set_weather
 bool wifi_weather_take(int* kind, float* temp_c, int* is_day);
+// True when a newer firmware version was seen on GitHub (checked occasionally over Wi-Fi).
+bool wifi_update_available(void);
+const char* wifi_fw_version(void);
